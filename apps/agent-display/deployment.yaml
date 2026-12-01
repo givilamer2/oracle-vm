@@ -34,7 +34,7 @@ spec:
         - name: agent-display
           # Pinned to a full commit SHA. The image is built by
           # givilamer2/agent-display on pushes to its main branch.
-          image: ghcr.io/givilamer2/agent-display:dd840568151141dde079ec32e7a01b801f0f180e
+          image: ghcr.io/givilamer2/agent-display:de191ecccf4a13164edffba940adc690516ce816
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
