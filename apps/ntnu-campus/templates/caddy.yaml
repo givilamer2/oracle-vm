@@ -14,7 +14,9 @@ data:
 
     https://{{ .Values.domain }} {
       handle /api/* {
-        reverse_proxy api:3000
+        reverse_proxy api:3000 {
+          flush_interval -1
+        }
       }
       handle /ws* {
         reverse_proxy api:3000
