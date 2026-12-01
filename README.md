@@ -33,6 +33,7 @@ tag from the same SHA, so API and game always roll together.
 | Service | URL |
 | --- | --- |
 | Game / API | https://ntnucampus.duckdns.org |
+| Firebase Game (`NTNU-Campus`) | https://firebase.ntnucampus.duckdns.org |
 | Beszel monitor | https://ntnucampus.duckdns.org:9443 |
 | Argo CD UI | https://ntnucampus.duckdns.org:9444 |
 | T3 tactical board | https://ntnucampus.duckdns.org:9445/d/`<board-token>`/#live |
@@ -53,6 +54,7 @@ ssh ubuntu@<vm-ip> \
 | `clusters/prod/root-app.yaml` | Argo CD app-of-apps root |
 | `clusters/prod/apps/` | The applications, with `ntnu-campus` first |
 | `apps/ntnu-campus/` | Helm chart for API, game, Caddy, and Beszel (one chart per deployed app) |
+| `apps/ntnu-campus-firebase/` | Plain manifests for `givilamer2/NTNU-Campus` (built locally on the Oracle VM) |
 | `apps/agent-display/` | Plain manifests for the T3 tactical board |
 | `bootstrap/image-updater/` | Pinned Argo CD Image Updater install plus its `ImageUpdater` CR |
 | `.github/workflows/` | Terraform plan/apply, validation, backup, audit, SSH key, smoke test |

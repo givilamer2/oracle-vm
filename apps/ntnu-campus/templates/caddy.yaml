@@ -27,6 +27,21 @@ data:
       encode gzip zstd
     }
 
+    https://firebase.{{ .Values.domain }} {
+      handle /api/* {
+        reverse_proxy ntnu-campus-firebase.ntnu-campus-firebase.svc.cluster.local:80 {
+          flush_interval -1
+        }
+      }
+      handle /ws* {
+        reverse_proxy ntnu-campus-firebase.ntnu-campus-firebase.svc.cluster.local:80
+      }
+      handle {
+        reverse_proxy ntnu-campus-firebase.ntnu-campus-firebase.svc.cluster.local:80
+      }
+      encode gzip zstd
+    }
+
     https://{{ .Values.domain }}:9443 {
       reverse_proxy beszel:8090
     }

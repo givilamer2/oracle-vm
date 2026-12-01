@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: ntnu-campus-firebase
+  labels:
+    app.kubernetes.io/name: ntnu-campus-firebase
+    app.kubernetes.io/part-of: oracle-vm
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: ntnu-campus-firebase
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+      protocol: TCP

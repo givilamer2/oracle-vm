@@ -1,0 +1,85 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ntnu-campus-firebase
+  labels:
+    app.kubernetes.io/name: ntnu-campus-firebase
+    app.kubernetes.io/part-of: oracle-vm
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: ntnu-campus-firebase
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: ntnu-campus-firebase
+        app.kubernetes.io/part-of: oracle-vm
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: ntnu-campus-firebase
+          # Built locally on the Oracle VM from givilamer2/NTNU-Campus at commit
+          # 5b931b036d34e8b61e36940894a8d3b5cfec3b08 and imported into k3s containerd.
+          image: local/ntnu-campus-firebase:5b931b036d34e8b61e36940894a8d3b5cfec3b08
+          imagePullPolicy: Never
+          ports:
+            - name: http
+              containerPort: 3000
+              protocol: TCP
+          env:
+            - name: NODE_ENV
+              value: production
+            - name: PORT
+              value: "3000"
+            - name: APP_URL
+              value: https://firebase.ntnucampus.duckdns.org
+          envFrom:
+            - secretRef:
+                name: ntnu-campus-firebase-env
+                optional: true
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 3
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
