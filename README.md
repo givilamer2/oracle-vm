@@ -22,8 +22,9 @@ GitHub Actions builds arm64 API + game images ──► GHCR
                           k3s on the Oracle VM: API + game + Caddy + Beszel
 ```
 
-The game image tag is the **release marker**. The publish workflow builds and
-pushes the API image first, then the game image. A new `*-game` tag therefore
+The game image tag is the **release marker**. The publish workflow runs only on
+`main` pushes in `givilamer2/ntnu-campus-ai-studio`; work on `t3` and merge into
+`main` to release. It builds and pushes the API image first, then the game image. A new `*-game` tag therefore
 proves that both images exist for that commit. The Helm chart derives the API
 tag from the same SHA, so API and game always roll together.
 

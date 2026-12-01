@@ -2,7 +2,7 @@
 
 This is the coordinated cutover from the legacy Docker/Caddy deployment to the
 pull-based k3s + Argo CD deployment. It is intentionally explicit: the script
-stops the live stack, so do it while the `t3` agents are not actively deploying.
+stops the live stack, so do it while the game repo is not actively publishing.
 
 ## What changes
 
@@ -22,7 +22,7 @@ OCI networking, and public IP are preserved.
 
 1. The new `oracle-vm` repo is pushed and its GitHub variables/secrets are set.
 2. The game repo PR that removes the Oracle deploy workflow and adds
-   `publish.yml` is merged into the working branch, **or** the old
+   `publish.yml` is merged into `main`, **or** the old
    `.github/workflows/deploy.yml` is disabled in GitHub Actions. The old workflow
    re-enables Docker/Caddy and will fight k3s.
 3. `oracle-vm-git-deploy-key` exists in Secret Manager and its public half is a
@@ -107,7 +107,7 @@ Expected:
 
 ## First image update
 
-Push a harmless commit to the game repo's working branch. The publish workflow
+Push a harmless commit to the game repo's `main` branch. The publish workflow
 should push `<sha>-api` and then `<sha>-game`. Within one Image Updater interval
 (two minutes) plus Argo CD's poll (about three minutes), `values-prod.yaml`
 should gain a commit from `argocd-image-updater` and the pods should roll:
