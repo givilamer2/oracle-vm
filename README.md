@@ -51,7 +51,7 @@ ssh ubuntu@<vm-ip> \
 | `bootstrap/` | Idempotent k3s/Argo CD install and the one-shot VM migration script |
 | `clusters/prod/root-app.yaml` | Argo CD app-of-apps root |
 | `clusters/prod/apps/` | The applications, with `ntnu-campus` first |
-| `apps/ntnu-campus/` | Helm chart for API, game, Caddy, and Beszel |
+| `apps/ntnu-campus/` | Helm chart for API, game, Caddy, and Beszel (one chart per deployed app) |
 | `bootstrap/image-updater/` | Pinned Argo CD Image Updater install plus its `ImageUpdater` CR |
 | `.github/workflows/` | Terraform plan/apply, validation, backup, audit, SSH key, smoke test |
 
@@ -70,6 +70,39 @@ release:
 
 To pin or roll back manually, change that one value and commit. Argo CD will
 sync within a few minutes. Do not use mutable tags.
+
+## Adding another app
+
+Apps are one repository each. Small apps start from
+[`givilamer2/app-template`](https://github.com/givilamer2/app-template):
+
+```bash
+gh repo create <name> --template givilamer2/app-template --public --clone
+```
+
+The template already enforces the contract this repo relies on:
+
+- one `linux/arm64` image at `ghcr.io/<owner>/<name>:<full-commit-sha>`;
+- publishing on `main` only, with an immutable SHA tag and no `latest`;
+- the image listens on port 80, serves its SPA, and answers `GET /healthz`;
+- no deploy workflow, SSH key, or cluster credential in the app repo.
+
+Deployment stays here:
+
+1. **Workload.** Add `apps/<name>/` with a Deployment and a ClusterIP Service,
+   mirroring `apps/ntnu-campus`: the image pinned to a full SHA, `/healthz`
+   readiness and liveness probes.
+2. **Route.** Traefik is disabled, so Caddy is the only ingress. Add a site
+   block or a `handle /<name>/*` route to the `caddy-config` ConfigMap in
+   `apps/ntnu-campus/templates/caddy.yaml`. For a subpath, set the app's Vite
+   `base` to match.
+3. **Application.** Add `clusters/prod/apps/20-<name>.yaml` pointing at
+   `apps/<name>`, then commit. Auto-update is optional: add an
+   `applicationRefs` entry with `namePattern: <name>` and the app's image to
+   `bootstrap/image-updater/image-updater.yaml`, or pin the tag in values and
+   bump it manually.
+
+An app repository never deploys itself, and an image tag is never moved.
 
 ## Bootstrap a replacement VM
 
