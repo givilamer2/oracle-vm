@@ -59,7 +59,7 @@ jobs:
           cat > "$RUNNER_TEMP/oci/config" <<CONFIG
           [DEFAULT]
           user=$OCI_user_ocid
-          fingerprint=$OCI_FINGERPRINT
+          fingerprint=$OCI_fingerprint
           key_file=$RUNNER_TEMP/oci/oci_api_key.pem
           tenancy=$OCI_tenancy_ocid
           region=$OCI_region
