@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# CLI wrapper for the on-VM AI Studio Repo Switcher & Builder.
+#
+# Usage:
+#   sudo ai-studio-switch status
+#   sudo ai-studio-switch set <github-repo-url-or-owner/repo> [branch]
+#   sudo ai-studio-switch deploy
+#   sudo ai-studio-switch auto on|off
+#   sudo ai-studio-switch logs
+set -euo pipefail
+
+ENV_FILE="${ENV_FILE:-/etc/oracle-vm/ai-studio-deployer.env}"
+if [ ! -r "$ENV_FILE" ]; then
+  echo "Cannot read $ENV_FILE (run with sudo)." >&2
+  exit 1
+fi
+
+# shellcheck disable=SC1090
+source "$ENV_FILE"
+
+BASE_URL="http://${BIND_HOST:-10.20.1.122}:${BIND_PORT:-18888}"
+AUTH_HEADER="Authorization: Bearer ${DEPLOY_TOKEN}"
+
+api() {
+  local method="$1"
+  local path="$2"
+  local data="${3:-}"
+  if [ -n "$data" ]; then
+    curl -fsS -X "$method" -H "$AUTH_HEADER" -H "Content-Type: application/json" -d "$data" "${BASE_URL}${path}"
+  else
+    curl -fsS -X "$method" -H "$AUTH_HEADER" "${BASE_URL}${path}"
+  fi
+}
+
+cmd="${1:-status}"
+case "$cmd" in
+  status)
+    api GET /api/status | python3 -m json.tool
+    ;;
+  set)
+    repo="${2:-}"
+    branch="${3:-main}"
+    if [ -z "$repo" ]; then
+      echo "Usage: ai-studio-switch set <repo-url> [branch]" >&2
+      exit 1
+    fi
+    payload="$(python3 -c 'import json,sys; print(json.dumps({"repoUrl":sys.argv[1],"branch":sys.argv[2]}))' "$repo" "$branch")"
+    api POST /api/switch "$payload" | python3 -m json.tool
+    ;;
+  deploy)
+    api POST /api/deploy '{}' | python3 -m json.tool
+    ;;
+  auto)
+    mode="${2:-}"
+    case "$mode" in
+      on|true|1)  val="true" ;;
+      off|false|0) val="false" ;;
+      *) echo "Usage: ai-studio-switch auto on|off" >&2; exit 1 ;;
+    esac
+    api POST /api/config "{\"autoDeploy\":${val}}" | python3 -m json.tool
+    ;;
+  logs)
+    api GET /api/logs | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d.get("logs",""))'
+    ;;
+  *)
+    echo "Usage: ai-studio-switch {status|set <repo> [branch]|deploy|auto on|off|logs}" >&2
+    exit 1
+    ;;
+esac

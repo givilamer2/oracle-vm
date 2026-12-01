@@ -1,0 +1,16 @@
+[Unit]
+Description=AI Studio Repo Switcher & On-VM Builder (ntnu.duckdns.org)
+After=network-online.target k3s.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+EnvironmentFile=/etc/oracle-vm/ai-studio-deployer.env
+ExecStart=/usr/bin/python3 /opt/oracle-vm/bootstrap/ai-studio-deployer/server.py
+Restart=always
+RestartSec=3
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

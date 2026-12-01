@@ -28,18 +28,16 @@ data:
     }
 
     https://{{ .Values.firebaseDomain }} {
-      handle /api/* {
-        reverse_proxy ntnu-campus-firebase.ntnu-campus-firebase.svc.cluster.local:80 {
-          flush_interval -1
-        }
-      }
-      handle /ws* {
-        reverse_proxy ntnu-campus-firebase.ntnu-campus-firebase.svc.cluster.local:80
-      }
-      handle {
-        reverse_proxy ntnu-campus-firebase.ntnu-campus-firebase.svc.cluster.local:80
+      reverse_proxy ntnu-campus-firebase.ntnu-campus-firebase.svc.cluster.local:80 {
+        flush_interval -1
       }
       encode gzip zstd
+    }
+
+    https://deploy.{{ .Values.firebaseDomain }} {
+      reverse_proxy {{ .Values.api.idunTunnel.hostAliasIp }}:18888 {
+        flush_interval -1
+      }
     }
 
     https://{{ .Values.domain }}:9443 {

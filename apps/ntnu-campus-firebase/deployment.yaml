@@ -26,12 +26,13 @@ spec:
         runAsNonRoot: true
         runAsUser: 1000
         runAsGroup: 1000
+        fsGroup: 1000
         seccompProfile:
           type: RuntimeDefault
       containers:
         - name: ntnu-campus-firebase
-          # Built locally on the Oracle VM from givilamer2/NTNU-Campus at commit
-          # 5b931b036d34e8b61e36940894a8d3b5cfec3b08 and imported into k3s containerd.
+          # Initial image; updated in place by the on-VM ai-studio-deployer
+          # service (ignored by Argo CD via ignoreDifferences).
           image: local/ntnu-campus-firebase:5b931b036d34e8b61e36940894a8d3b5cfec3b08
           imagePullPolicy: Never
           ports:
@@ -43,6 +44,8 @@ spec:
               value: production
             - name: PORT
               value: "3000"
+            - name: HOST
+              value: "0.0.0.0"
             - name: APP_URL
               value: https://ntnu.duckdns.org
           envFrom:
@@ -52,26 +55,30 @@ spec:
           resources:
             requests:
               cpu: 50m
-              memory: 128Mi
+              memory: 192Mi
             limits:
-              cpu: 500m
-              memory: 512Mi
+              cpu: "1"
+              memory: 1Gi
           securityContext:
             allowPrivilegeEscalation: false
-            readOnlyRootFilesystem: true
+            readOnlyRootFilesystem: false
             capabilities:
               drop:
                 - ALL
+          startupProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 2
+            timeoutSeconds: 2
+            failureThreshold: 30
           readinessProbe:
-            httpGet:
-              path: /api/health
+            tcpSocket:
               port: http
             periodSeconds: 10
             timeoutSeconds: 3
             failureThreshold: 3
           livenessProbe:
-            httpGet:
-              path: /api/health
+            tcpSocket:
               port: http
             initialDelaySeconds: 10
             periodSeconds: 20
