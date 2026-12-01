@@ -1,6 +1,6 @@
 # Production release. Argo CD Image Updater rewrites release.tag in this file.
 # The value is the game image tag; the API tag is derived from the same sha.
 release:
-  tag: bf00baa83cda78a853e1635c05e965d7535f2743-game
+  tag: 9a18acf7578221f805217b5581fe0a59340fffb8-game
 
 domain: ntnucampus.duckdns.org
