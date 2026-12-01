@@ -40,6 +40,16 @@ k3s kubectl -n argocd patch configmap argocd-cmd-params-cm --type merge \
 k3s kubectl -n argocd rollout restart deployment/argocd-server >/dev/null
 k3s kubectl -n argocd rollout status deployment/argocd-server --timeout=300s
 
+# A pull-based deploy is only as fast as its poll. Ten seconds for both the
+# application reconciliation and the git repository check keeps push-to-live
+# short; Image Updater polls GHCR at the same cadence.
+k3s kubectl -n argocd patch configmap argocd-cm --type merge \
+  -p '{"data":{"timeout.reconciliation":"10s","timeout.reconciliation.repositories":"10s"}}' >/dev/null
+k3s kubectl -n argocd rollout restart statefulset/argocd-application-controller >/dev/null
+k3s kubectl -n argocd rollout status statefulset/argocd-application-controller --timeout=300s
+k3s kubectl -n argocd rollout restart deployment/argocd-repo-server >/dev/null
+k3s kubectl -n argocd rollout status deployment/argocd-repo-server --timeout=300s
+
 # The root Application is public; no repository credentials are needed for the
 # read path. Image Updater needs the write-only deploy key created separately by
 # scripts/bootstrap-vm.sh.

@@ -108,8 +108,9 @@ Expected:
 ## First image update
 
 Push a harmless commit to the game repo's `main` branch. The publish workflow
-should push `<sha>-api` and then `<sha>-game`. Within one Image Updater interval
-(two minutes) plus Argo CD's poll (about three minutes), `values-prod.yaml`
+should push `<sha>-api` and then `<sha>-game`. Image Updater polls every 10
+seconds and Argo CD reconciles every 10 seconds, so within about half a minute
+`values-prod.yaml`
 should gain a commit from `argocd-image-updater` and the pods should roll:
 
 ```bash

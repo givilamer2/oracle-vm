@@ -13,7 +13,7 @@ game repo push
       ▼
 GitHub Actions builds arm64 API + game images ──► GHCR
                                                     │
-                                    Argo CD Image Updater polls GHCR
+                                    Argo CD Image Updater polls GHCR (10s)
                                                     │
                               commits new release.tag to this repo
                                                     │

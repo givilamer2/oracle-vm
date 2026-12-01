@@ -1030,8 +1030,8 @@ metadata:
     app.kubernetes.io/part-of: argocd-image-updater-controller
   name: argocd-image-updater-config
 data:
-  # Check GHCR every two minutes. A new game tag is the atomic release marker.
-  interval: "2m"
+  # Check GHCR every 10 seconds. A new game tag is the atomic release marker.
+  interval: "10s"
   log.level: "info"
   git.user: "argocd-image-updater"
   git.email: "argocd-image-updater@users.noreply.github.com"
