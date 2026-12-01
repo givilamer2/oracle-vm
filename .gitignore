@@ -13,3 +13,5 @@ crash.*.log
 kubeconfig
 *.kubeconfig
 .DS_Store
+__pycache__/
+*.pyc
