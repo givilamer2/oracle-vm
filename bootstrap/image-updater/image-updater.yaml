@@ -18,7 +18,7 @@ spec:
     gitConfig:
       repository: git@github.com:givilamer2/oracle-vm.git
       branch: main
-      writeBackTarget: helmvalues:apps/ntnu-campus/values-prod.yaml
+      writeBackTarget: helmvalues:values-prod.yaml
   applicationRefs:
     - namePattern: ntnu-campus
       images:
