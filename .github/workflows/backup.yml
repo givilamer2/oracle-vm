@@ -1,0 +1,125 @@
+name: Off-site SQLite backup
+
+on:
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: oracle-vm-backup
+  cancel-in-progress: false
+
+env:
+  OCI_tenancy_ocid: ${{ vars.OCI_TENANCY_OCID }}
+  OCI_user_ocid: ${{ vars.OCI_USER_OCID }}
+  OCI_fingerprint: ${{ vars.OCI_FINGERPRINT }}
+  OCI_region: ${{ vars.OCI_REGION }}
+  OCI_COMPARTMENT_OCID: ${{ vars.OCI_COMPARTMENT_OCID }}
+  OCI_NAMESPACE: ${{ vars.OCI_NAMESPACE }}
+  OCI_STATE_BUCKET: ${{ vars.OCI_STATE_BUCKET }}
+  OCI_BACKUP_BUCKET: ${{ vars.OCI_BACKUP_BUCKET }}
+  PUBLIC_DOMAIN: ${{ vars.PUBLIC_DOMAIN }}
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v3
+        with:
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+
+      - name: Load deployment secrets
+        id: gcp-secrets
+        uses: google-github-actions/get-secretmanager-secrets@v3
+        with:
+          secrets: |-
+            oci_private_key:${{ vars.GCP_PROJECT_ID }}/ntnu-oci-private-key
+            deploy_ssh_private_key:${{ vars.GCP_PROJECT_ID }}/ntnu-deploy-ssh-key
+
+      - name: Prepare OCI signing key
+        env:
+          OCI_PRIVATE_KEY: ${{ steps.gcp-secrets.outputs.oci_private_key }}
+        run: |
+          set -euo pipefail
+          test -n "$OCI_PRIVATE_KEY" || { echo "::error::Could not load OCI_PRIVATE_KEY."; exit 1; }
+          install -m 700 -d "$RUNNER_TEMP/oci"
+          printf '%s' "$OCI_PRIVATE_KEY" | openssl rsa -traditional -out "$RUNNER_TEMP/oci/oci_api_key.pem" >/dev/null 2>&1
+          chmod 600 "$RUNNER_TEMP/oci/oci_api_key.pem"
+          cat > "$RUNNER_TEMP/oci/config" <<CONFIG
+          [DEFAULT]
+          user=$OCI_user_ocid
+          fingerprint=$OCI_FINGERPRINT
+          key_file=$RUNNER_TEMP/oci/oci_api_key.pem
+          tenancy=$OCI_tenancy_ocid
+          region=$OCI_region
+          CONFIG
+          chmod 600 "$RUNNER_TEMP/oci/config"
+          echo "OCI_CLI_CONFIG_FILE=$RUNNER_TEMP/oci/config" >> "$GITHUB_ENV"
+
+      - name: Install OCI CLI
+        run: python3 -m pip install --quiet --disable-pip-version-check oci-cli
+
+      - name: Prepare SSH connection
+        env:
+          DEPLOY_SSH_PRIVATE_KEY: ${{ steps.gcp-secrets.outputs.deploy_ssh_private_key }}
+          SSH_HOST_KEY_FINGERPRINT: ${{ secrets.SSH_HOST_KEY_FINGERPRINT }}
+        run: |
+          set -euo pipefail
+          test -n "$DEPLOY_SSH_PRIVATE_KEY" || { echo "::error::Could not load deploy SSH key."; exit 1; }
+          test -n "$SSH_HOST_KEY_FINGERPRINT" || { echo "::error::Set SSH_HOST_KEY_FINGERPRINT."; exit 1; }
+          install -m 700 -d "$RUNNER_TEMP/ssh"
+          printf '%s\n' "$DEPLOY_SSH_PRIVATE_KEY" > "$RUNNER_TEMP/ssh/key"
+          chmod 600 "$RUNNER_TEMP/ssh/key"
+          host="$(getent ahostsv4 "$PUBLIC_DOMAIN" | awk 'NR == 1 {print $1; exit}')"
+          test -n "$host" || { echo "::error::Could not resolve $PUBLIC_DOMAIN."; exit 1; }
+          echo "VM_HOST=$host" >> "$GITHUB_ENV"
+          for attempt in $(seq 1 30); do
+            if ssh-keyscan -T 5 -t ed25519 "$host" > "$RUNNER_TEMP/ssh/known_hosts" 2>/dev/null && [ -s "$RUNNER_TEMP/ssh/known_hosts" ]; then
+              break
+            fi
+            sleep 5
+          done
+          actual="$(ssh-keygen -lf "$RUNNER_TEMP/ssh/known_hosts" -E sha256 | awk '{print $2}' | sort -u)"
+          if ! grep -Fxq "$SSH_HOST_KEY_FINGERPRINT" <<< "$actual"; then
+            echo "::error::The VM SSH host fingerprint does not match SSH_HOST_KEY_FINGERPRINT."
+            exit 1
+          fi
+
+      - name: Create and fetch a consistent snapshot
+        run: |
+          set -euo pipefail
+          stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+          remote="/data/backups/campus-backup-${stamp}.sqlite"
+          ssh_opts=(-i "$RUNNER_TEMP/ssh/key" -o UserKnownHostsFile="$RUNNER_TEMP/ssh/known_hosts" -o StrictHostKeyChecking=yes -o BatchMode=yes)
+          ssh "${ssh_opts[@]}" "ubuntu@$VM_HOST" \
+            "sudo -n k3s kubectl -n ntnu-campus exec deploy/ntnu-campus-api -- bun run /app/server/backup-cli.ts --db /data/campus.sqlite --out '$remote'"
+          ssh "${ssh_opts[@]}" "ubuntu@$VM_HOST" \
+            "sudo -n cat /var/lib/ntnu-campus/db/backups/campus-backup-${stamp}.sqlite" > "$RUNNER_TEMP/campus-backup.sqlite"
+          test -s "$RUNNER_TEMP/campus-backup.sqlite"
+          file "$RUNNER_TEMP/campus-backup.sqlite"
+          ls -lh "$RUNNER_TEMP/campus-backup.sqlite"
+          echo "BACKUP_STAMP=$stamp" >> "$GITHUB_ENV"
+
+      - name: Upload backup to OCI Object Storage
+        run: |
+          set -euo pipefail
+          bucket="${OCI_BACKUP_BUCKET:-$OCI_STATE_BUCKET}"
+          test -n "$bucket" || { echo "::error::Set OCI_BACKUP_BUCKET or OCI_STATE_BUCKET."; exit 1; }
+          object="ntnu-campus-backups/campus-${BACKUP_STAMP}.sqlite"
+          oci os object put \
+            --bucket-name "$bucket" \
+            --file "$RUNNER_TEMP/campus-backup.sqlite" \
+            --name "$object" \
+            --force
+          echo "Uploaded backup to oci://$bucket/$object"

@@ -1,0 +1,76 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ntnu-campus-game
+  labels:
+    {{- include "ntnu-campus.labels" . | nindent 4 }}
+    app.kubernetes.io/name: ntnu-campus-game
+    app.kubernetes.io/component: game
+spec:
+  replicas: {{ .Values.game.replicaCount }}
+  revisionHistoryLimit: 3
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: ntnu-campus-game
+  template:
+    metadata:
+      labels:
+        {{- include "ntnu-campus.labels" . | nindent 8 }}
+        app.kubernetes.io/name: ntnu-campus-game
+        app.kubernetes.io/component: game
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: game
+          image: "{{ .Values.game.image.repository }}:{{ .Values.release.tag }}"
+          imagePullPolicy: {{ .Values.game.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: 80
+              protocol: TCP
+          resources:
+            {{- toYaml .Values.game.resources | nindent 12 }}
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 3
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: game
+  labels:
+    {{- include "ntnu-campus.labels" . | nindent 4 }}
+    app.kubernetes.io/name: ntnu-campus-game
+    app.kubernetes.io/component: game
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: ntnu-campus-game
+  ports:
+    - name: http
+      port: {{ .Values.game.service.port }}
+      targetPort: http
+      protocol: TCP

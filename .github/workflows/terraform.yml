@@ -1,0 +1,135 @@
+name: Terraform
+
+on:
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: "Apply the plan. Without this the workflow only plans."
+        type: boolean
+        default: false
+  push:
+    branches:
+      - main
+    paths:
+      - "terraform/**"
+      - ".github/workflows/terraform.yml"
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: oracle-vm-terraform
+  cancel-in-progress: false
+
+env:
+  TF_IN_AUTOMATION: "true"
+  TF_INPUT: "false"
+  OCI_STATE_BUCKET: ${{ vars.OCI_STATE_BUCKET }}
+  OCI_NAMESPACE: ${{ vars.OCI_NAMESPACE }}
+  OCI_tenancy_ocid: ${{ vars.OCI_TENANCY_OCID }}
+  OCI_user_ocid: ${{ vars.OCI_USER_OCID }}
+  OCI_fingerprint: ${{ vars.OCI_FINGERPRINT }}
+  OCI_region: ${{ vars.OCI_REGION }}
+  OCI_auth: APIKey
+  TF_VAR_tenancy_ocid: ${{ vars.OCI_TENANCY_OCID }}
+  TF_VAR_user_ocid: ${{ vars.OCI_USER_OCID }}
+  TF_VAR_fingerprint: ${{ vars.OCI_FINGERPRINT }}
+  TF_VAR_region: ${{ vars.OCI_REGION }}
+  TF_VAR_compartment_ocid: ${{ vars.OCI_COMPARTMENT_OCID }}
+  TF_VAR_ssh_public_key: ${{ vars.SSH_PUBLIC_KEY }}
+  TF_VAR_ssh_allowed_cidr: ${{ vars.SSH_ALLOWED_CIDR }}
+  TF_VAR_duckdns_domain: ${{ vars.DUCKDNS_DOMAIN }}
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v3
+        with:
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+
+      - name: Load deployment secrets
+        id: gcp-secrets
+        uses: google-github-actions/get-secretmanager-secrets@v3
+        with:
+          secrets: |-
+            oci_private_key:${{ vars.GCP_PROJECT_ID }}/ntnu-oci-private-key
+            duckdns_token:${{ vars.GCP_PROJECT_ID }}/ntnu-duckdns-token
+
+      - name: Prepare OCI signing key
+        env:
+          OCI_PRIVATE_KEY: ${{ steps.gcp-secrets.outputs.oci_private_key }}
+        run: |
+          set -euo pipefail
+          test -n "$OCI_PRIVATE_KEY" || { echo "::error::Could not load OCI_PRIVATE_KEY."; exit 1; }
+          install -m 700 -d "$RUNNER_TEMP/oci"
+          printf '%s' "$OCI_PRIVATE_KEY" | openssl rsa -traditional -out "$RUNNER_TEMP/oci/oci_api_key.pem" >/dev/null 2>&1
+          chmod 600 "$RUNNER_TEMP/oci/oci_api_key.pem"
+          echo "TF_VAR_private_key_path=$RUNNER_TEMP/oci/oci_api_key.pem" >> "$GITHUB_ENV"
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.17.2"
+          terraform_wrapper: false
+
+      - name: Initialize Terraform
+        working-directory: terraform
+        run: |
+          set -euo pipefail
+          test -n "$OCI_STATE_BUCKET" || { echo "::error::Set the OCI_STATE_BUCKET variable."; exit 1; }
+          test -n "$OCI_NAMESPACE" || { echo "::error::Set the OCI_NAMESPACE variable."; exit 1; }
+          terraform init -input=false \
+            -backend-config="bucket=$OCI_STATE_BUCKET" \
+            -backend-config="namespace=$OCI_NAMESPACE" \
+            -backend-config="key=ntnu-campus/prod/terraform.tfstate"
+
+      - name: Format check
+        working-directory: terraform
+        run: terraform fmt -check -recursive
+
+      - name: Validate
+        working-directory: terraform
+        run: terraform validate
+
+      - name: Plan
+        working-directory: terraform
+        run: terraform plan -input=false -lock-timeout=5m -out=tfplan
+
+      - name: Upload plan
+        uses: actions/upload-artifact@v4
+        with:
+          name: tfplan
+          path: terraform/tfplan
+          retention-days: 7
+
+      - name: Apply
+        if: ${{ inputs.apply == true }}
+        working-directory: terraform
+        run: terraform apply -input=false -auto-approve -lock-timeout=5m tfplan
+
+      - name: Update DuckDNS
+        if: ${{ inputs.apply == true }}
+        working-directory: terraform
+        env:
+          DUCKDNS_DOMAIN: ${{ vars.DUCKDNS_DOMAIN }}
+          DUCKDNS_TOKEN: ${{ steps.gcp-secrets.outputs.duckdns_token }}
+        run: |
+          set -euo pipefail
+          public_ip="$(terraform output -raw public_ip)"
+          test -n "$DUCKDNS_TOKEN" || { echo "::error::Could not load DUCKDNS_TOKEN."; exit 1; }
+          response="$(curl --fail --silent --show-error --get \
+            --data-urlencode "domains=$DUCKDNS_DOMAIN" \
+            --data-urlencode "token=$DUCKDNS_TOKEN" \
+            --data-urlencode "ip=$public_ip" \
+            https://www.duckdns.org/update)"
+          test "$response" = "OK" || { echo "::error::DuckDNS update failed."; exit 1; }
+          echo "DuckDNS: $DUCKDNS_DOMAIN.duckdns.org -> $public_ip"

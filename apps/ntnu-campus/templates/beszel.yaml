@@ -1,0 +1,200 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: beszel
+  labels:
+    {{- include "ntnu-campus.labels" . | nindent 4 }}
+    app.kubernetes.io/name: beszel
+    app.kubernetes.io/component: monitor-hub
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: beszel
+  template:
+    metadata:
+      labels:
+        {{- include "ntnu-campus.labels" . | nindent 8 }}
+        app.kubernetes.io/name: beszel
+        app.kubernetes.io/component: monitor-hub
+    spec:
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: beszel
+          image: "{{ .Values.beszel.hub.image.repository }}:{{ .Values.beszel.hub.image.tag }}"
+          imagePullPolicy: {{ .Values.beszel.hub.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: 8090
+              protocol: TCP
+          env:
+            - name: APP_URL
+              value: "https://{{ .Values.domain }}:9443"
+            - name: CHECK_UPDATES
+              value: "false"
+            - name: USER_EMAIL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.beszel.hub.adminSecret }}
+                  key: USER_EMAIL
+            - name: USER_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.beszel.hub.adminSecret }}
+                  key: USER_PASSWORD
+          resources:
+            {{- toYaml .Values.beszel.hub.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+          readinessProbe:
+            httpGet:
+              path: /api/beszel/first-run
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 6
+          livenessProbe:
+            httpGet:
+              path: /api/beszel/first-run
+              port: http
+            initialDelaySeconds: 20
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 3
+          volumeMounts:
+            - name: data
+              mountPath: /beszel_data
+            - name: socket
+              mountPath: /beszel_socket
+      volumes:
+        - name: data
+          hostPath:
+            path: {{ .Values.beszel.hub.persistence.dataHostPath }}
+            type: DirectoryOrCreate
+        - name: socket
+          hostPath:
+            path: {{ .Values.beszel.hub.persistence.socketHostPath }}
+            type: DirectoryOrCreate
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: beszel
+  labels:
+    {{- include "ntnu-campus.labels" . | nindent 4 }}
+    app.kubernetes.io/name: beszel
+    app.kubernetes.io/component: monitor-hub
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: beszel
+  ports:
+    - name: http
+      port: 8090
+      targetPort: http
+      protocol: TCP
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: beszel-agent
+  labels:
+    {{- include "ntnu-campus.labels" . | nindent 4 }}
+    app.kubernetes.io/name: beszel-agent
+    app.kubernetes.io/component: monitor-agent
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: beszel-agent
+  template:
+    metadata:
+      labels:
+        {{- include "ntnu-campus.labels" . | nindent 8 }}
+        app.kubernetes.io/name: beszel-agent
+        app.kubernetes.io/component: monitor-agent
+    spec:
+      hostNetwork: true
+      hostPID: true
+      dnsPolicy: ClusterFirstWithHostNet
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: beszel-agent
+          image: "{{ .Values.beszel.agent.image.repository }}:{{ .Values.beszel.agent.image.tag }}"
+          imagePullPolicy: {{ .Values.beszel.agent.image.pullPolicy }}
+          env:
+            - name: LISTEN
+              value: /beszel_socket/beszel.sock
+            - name: HUB_URL
+              value: http://beszel:8090
+            - name: KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.beszel.agent.secretName }}
+                  key: KEY
+            - name: TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.beszel.agent.secretName }}
+                  key: TOKEN
+            - name: SYSTEM_NAME
+              value: ntnucampus
+          resources:
+            {{- toYaml .Values.beszel.agent.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+          readinessProbe:
+            exec:
+              command:
+                - /bin/sh
+                - -c
+                - test -S /beszel_socket/beszel.sock
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 6
+          livenessProbe:
+            exec:
+              command:
+                - /bin/sh
+                - -c
+                - test -S /beszel_socket/beszel.sock
+            initialDelaySeconds: 20
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 3
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/beszel-agent
+            - name: socket
+              mountPath: /beszel_socket
+      volumes:
+        - name: data
+          hostPath:
+            path: {{ .Values.beszel.agent.persistence.dataHostPath }}
+            type: DirectoryOrCreate
+        - name: socket
+          hostPath:
+            path: {{ .Values.beszel.agent.persistence.socketHostPath }}
+            type: DirectoryOrCreate

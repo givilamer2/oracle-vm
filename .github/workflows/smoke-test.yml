@@ -1,0 +1,26 @@
+name: Smoke test
+
+on:
+  workflow_dispatch:
+  workflow_run:
+    workflows:
+      - "Off-site SQLite backup"
+    types:
+      - completed
+
+permissions:
+  contents: read
+
+env:
+  PUBLIC_DOMAIN: ${{ vars.PUBLIC_DOMAIN }}
+
+jobs:
+  public:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Check public endpoints
+        run: bash scripts/smoke-test.sh "$PUBLIC_DOMAIN"

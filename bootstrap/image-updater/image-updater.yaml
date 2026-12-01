@@ -1,0 +1,37 @@
+apiVersion: argocd-image-updater.argoproj.io/v1alpha1
+kind: ImageUpdater
+metadata:
+  name: ntnu-campus
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+  labels:
+    app.kubernetes.io/name: ntnu-campus-release
+    app.kubernetes.io/part-of: ntnu-campus
+spec:
+  commonUpdateSettings:
+    updateStrategy: newest-build
+    platforms:
+      - linux/arm64
+  writeBackConfig:
+    method: git:secret:argocd/git-creds
+    gitConfig:
+      repository: git@github.com:givilamer2/oracle-vm.git
+      branch: main
+      writeBackTarget: helmvalues:apps/ntnu-campus/values-prod.yaml
+  applicationRefs:
+    - namePattern: ntnu-campus
+      images:
+        # The game image is the release marker. The publish workflow builds and
+        # pushes the API image first, then the game image, so a new game tag
+        # proves that both images exist for that commit. The chart derives the
+        # API tag from release.tag by removing the -game suffix and adding -api.
+        - alias: game
+          imageName: ghcr.io/givilamer2/ntnu-campus-ai-studio:7c4d174887b28ea7922f94a4a6130b68ea283c19-game
+          commonUpdateSettings:
+            allowTags: "regexp:^[a-f0-9]{40}-game$"
+            ignoreTags:
+              - "latest"
+          manifestTargets:
+            helm:
+              tag: release.tag

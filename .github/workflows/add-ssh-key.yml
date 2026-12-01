@@ -1,0 +1,91 @@
+name: Add SSH public key
+
+on:
+  workflow_dispatch:
+    inputs:
+      public_key:
+        description: "Public key to append to the ubuntu user's authorized_keys"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: oracle-vm-ssh
+  cancel-in-progress: false
+
+env:
+  PUBLIC_DOMAIN: ${{ vars.PUBLIC_DOMAIN }}
+
+jobs:
+  add_key:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v3
+        with:
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+
+      - name: Load the deployment SSH key
+        id: gcp-secrets
+        uses: google-github-actions/get-secretmanager-secrets@v3
+        with:
+          secrets: |-
+            deploy_ssh_private_key:${{ vars.GCP_PROJECT_ID }}/ntnu-deploy-ssh-key
+
+      - name: Prepare SSH connection and append the key
+        env:
+          DEPLOY_SSH_PRIVATE_KEY: ${{ steps.gcp-secrets.outputs.deploy_ssh_private_key }}
+          SSH_HOST_KEY_FINGERPRINT: ${{ secrets.SSH_HOST_KEY_FINGERPRINT }}
+          PUBLIC_KEY: ${{ inputs.public_key }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$PUBLIC_KEY" =~ ^ssh-(ed25519|rsa)[[:space:]]+[A-Za-z0-9+/=]+([[:space:]].*)?$ ]]; then
+            echo "::error::The input is not a valid OpenSSH public key."
+            exit 1
+          fi
+          test -n "$DEPLOY_SSH_PRIVATE_KEY"
+          test -n "$SSH_HOST_KEY_FINGERPRINT"
+          install -m 700 -d "$RUNNER_TEMP/ssh"
+          printf '%s\n' "$DEPLOY_SSH_PRIVATE_KEY" > "$RUNNER_TEMP/ssh/key"
+          chmod 600 "$RUNNER_TEMP/ssh/key"
+          host="$(getent ahostsv4 "$PUBLIC_DOMAIN" | awk 'NR == 1 {print $1; exit}')"
+          test -n "$host" || { echo "::error::Could not resolve $PUBLIC_DOMAIN."; exit 1; }
+          for attempt in $(seq 1 30); do
+            if ssh-keyscan -T 5 -t ed25519 "$host" > "$RUNNER_TEMP/ssh/known_hosts" 2>/dev/null && [ -s "$RUNNER_TEMP/ssh/known_hosts" ]; then
+              break
+            fi
+            sleep 5
+          done
+          actual="$(ssh-keygen -lf "$RUNNER_TEMP/ssh/known_hosts" -E sha256 | awk '{print $2}' | sort -u)"
+          if ! grep -Fxq "$SSH_HOST_KEY_FINGERPRINT" <<< "$actual"; then
+            echo "::error::The VM SSH host fingerprint does not match SSH_HOST_KEY_FINGERPRINT."
+            exit 1
+          fi
+          ssh_opts=(-i "$RUNNER_TEMP/ssh/key" -o UserKnownHostsFile="$RUNNER_TEMP/ssh/known_hosts" -o StrictHostKeyChecking=yes -o BatchMode=yes)
+          printf '%s\n' "$PUBLIC_KEY" |
+            ssh "${ssh_opts[@]}" "ubuntu@$host" '
+              set -euo pipefail
+              key="$(cat)"
+              case "$key" in
+                ssh-ed25519\ *|ssh-rsa\ *) ;;
+                *) echo "Invalid public key" >&2; exit 1 ;;
+              esac
+              umask 077
+              mkdir -p "$HOME/.ssh"
+              touch "$HOME/.ssh/authorized_keys"
+              if ! grep -qxF "$key" "$HOME/.ssh/authorized_keys"; then
+                printf "%s\n" "$key" >> "$HOME/.ssh/authorized_keys"
+              fi
+              chmod 700 "$HOME/.ssh"
+              chmod 600 "$HOME/.ssh/authorized_keys"
+              echo "authorized_keys entries: $(wc -l < "$HOME/.ssh/authorized_keys")"
+            '

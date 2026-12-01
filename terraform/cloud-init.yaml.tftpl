@@ -1,0 +1,53 @@
+#cloud-config
+ssh_pwauth: false
+disable_root: true
+package_update: true
+packages:
+  - ca-certificates
+  - curl
+  - fail2ban
+  - gnupg
+  - jq
+  - iptables-persistent
+
+write_files:
+  - path: /etc/rancher/k3s/config.yaml
+    owner: root:root
+    permissions: "0644"
+    content: |
+      write-kubeconfig-mode: "0644"
+      disable:
+        - traefik
+      node-label:
+        - "oracle-vm/node=true"
+
+  - path: /etc/ntnu-campus.env
+    owner: root:ubuntu
+    permissions: "0640"
+    content: |
+      GEMINI_API_KEY=
+
+  - path: /etc/oracle-vm/cloud-init.env
+    owner: root:root
+    permissions: "0644"
+    content: |
+      DOMAIN=${domain_name}
+      K3S_VERSION=${k3s_version}
+      ARGOCD_VERSION=${argocd_version}
+      ROOT_APP_URL=${root_app_url}
+
+runcmd:
+  # Oracle's Ubuntu image ships an INPUT chain that accepts only 22 and then
+  # rejects everything else. k3s ServiceLB needs the public ports.
+  - [bash, -lc, "if ! iptables -C INPUT -p tcp -m multiport --dports 80,443,9443,9444 -j ACCEPT 2>/dev/null; then iptables -I INPUT 1 -p tcp -m multiport --dports 80,443,9443,9444 -j ACCEPT; fi"]
+  - [bash, -lc, "netfilter-persistent save >/dev/null 2>&1 || true"]
+
+  # k3s is the single-node Kubernetes runtime. Traefik stays disabled because
+  # Caddy is the public TLS listener at :80/:443/:9443/:9444.
+  - [bash, -lc, "curl -fsSL https://raw.githubusercontent.com/${repo_path}/${git_branch}/bootstrap/install-k3s.sh | INSTALL_K3S_VERSION=${k3s_version} bash -s"]
+
+  # Argo CD is the pull-based deployment controller. It reads this public repo;
+  # no GitHub token is embedded in the VM.
+  - [bash, -lc, "curl -fsSL https://raw.githubusercontent.com/${repo_path}/${git_branch}/bootstrap/install-argocd.sh | ARGOCD_VERSION=${argocd_version} ROOT_APP_URL=${root_app_url} bash -s"]
+
+  - [bash, -lc, "touch /var/lib/oracle-vm-cloud-init-complete"]

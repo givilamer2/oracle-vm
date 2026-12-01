@@ -1,0 +1,154 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: caddy-config
+  labels:
+    {{- include "ntnu-campus.labels" . | nindent 4 }}
+    app.kubernetes.io/name: caddy
+data:
+  Caddyfile: |
+    {
+      http_port 8080
+      https_port 8443
+    }
+
+    https://{{ .Values.domain }} {
+      handle /api/* {
+        reverse_proxy api:3000
+      }
+      handle /ws* {
+        reverse_proxy api:3000
+      }
+      handle {
+        reverse_proxy game:80
+      }
+      encode gzip zstd
+    }
+
+    https://{{ .Values.domain }}:9443 {
+      reverse_proxy beszel:8090
+    }
+
+    https://{{ .Values.domain }}:9444 {
+      reverse_proxy argocd-server.argocd.svc.cluster.local:80
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: caddy
+  labels:
+    {{- include "ntnu-campus.labels" . | nindent 4 }}
+    app.kubernetes.io/name: caddy
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  strategy:
+    # Caddy owns the ACME account and certificate storage. Two copies must never
+    # race for the same /data volume.
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: caddy
+  template:
+    metadata:
+      labels:
+        {{- include "ntnu-campus.labels" . | nindent 8 }}
+        app.kubernetes.io/name: caddy
+    spec:
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: caddy
+          image: "{{ .Values.caddy.image.repository }}:{{ .Values.caddy.image.tag }}"
+          imagePullPolicy: {{ .Values.caddy.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+            - name: https
+              containerPort: 8443
+              protocol: TCP
+            - name: monitor
+              containerPort: 9443
+              protocol: TCP
+            - name: argocd
+              containerPort: 9444
+              protocol: TCP
+          resources:
+            {{- toYaml .Values.caddy.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+          readinessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 2
+            failureThreshold: 6
+          livenessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          volumeMounts:
+            - name: config
+              mountPath: /etc/caddy/Caddyfile
+              subPath: Caddyfile
+              readOnly: true
+            - name: data
+              mountPath: /data
+            - name: xdg-config
+              mountPath: /config
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: config
+          configMap:
+            name: caddy-config
+        - name: data
+          hostPath:
+            path: {{ .Values.caddy.persistence.hostPath }}
+            type: DirectoryOrCreate
+        - name: xdg-config
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: caddy
+  labels:
+    {{- include "ntnu-campus.labels" . | nindent 4 }}
+    app.kubernetes.io/name: caddy
+spec:
+  type: {{ .Values.caddy.service.type }}
+  externalTrafficPolicy: Cluster
+  selector:
+    app.kubernetes.io/name: caddy
+  ports:
+    - name: http
+      port: {{ .Values.caddy.service.httpPort }}
+      targetPort: 8080
+      protocol: TCP
+    - name: https
+      port: {{ .Values.caddy.service.httpsPort }}
+      targetPort: 8443
+      protocol: TCP
+    - name: monitor
+      port: {{ .Values.caddy.service.monitorPort }}
+      targetPort: 9443
+      protocol: TCP
+    - name: argocd
+      port: {{ .Values.caddy.service.argocdPort }}
+      targetPort: 9444
+      protocol: TCP

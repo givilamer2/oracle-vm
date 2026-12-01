@@ -1,0 +1,165 @@
+# oracle-vm
+
+Pull-based Kubernetes deployment for the NTNU Ålesund campus game.
+
+This repository owns the Oracle Cloud VM, the single-node k3s cluster, Argo CD,
+the app-of-apps definition, and every runtime secret that is not stored in git.
+The game repository (`givilamer2/ntnu-campus-ai-studio`) only builds and pushes
+container images to GHCR; it no longer deploys to the VM.
+
+```
+game repo push
+      │
+      ▼
+GitHub Actions builds arm64 API + game images ──► GHCR
+                                                    │
+                                    Argo CD Image Updater polls GHCR
+                                                    │
+                              commits new release.tag to this repo
+                                                    │
+                                      Argo CD pulls and syncs
+                                                    │
+                          k3s on the Oracle VM: API + game + Caddy + Beszel
+```
+
+The game image tag is the **release marker**. The publish workflow builds and
+pushes the API image first, then the game image. A new `*-game` tag therefore
+proves that both images exist for that commit. The Helm chart derives the API
+tag from the same SHA, so API and game always roll together.
+
+## Current links
+
+| Service | URL |
+| --- | --- |
+| Game / API | https://ntnucampus.duckdns.org |
+| Beszel monitor | https://ntnucampus.duckdns.org:9443 |
+| Argo CD UI | https://ntnucampus.duckdns.org:9444 |
+
+Argo CD admin password:
+
+```bash
+ssh ubuntu@<vm-ip> \
+  "sudo k3s kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d"
+```
+
+## Repository layout
+
+| Path | Purpose |
+| --- | --- |
+| `terraform/` | OCI VM, VCN, firewall, data volume, k3s cloud-init |
+| `bootstrap/` | Idempotent k3s/Argo CD install and the one-shot VM migration script |
+| `clusters/prod/root-app.yaml` | Argo CD app-of-apps root |
+| `clusters/prod/apps/` | The applications, with `ntnu-campus` first |
+| `apps/ntnu-campus/` | Helm chart for API, game, Caddy, and Beszel |
+| `bootstrap/image-updater/` | Pinned Argo CD Image Updater install plus its `ImageUpdater` CR |
+| `.github/workflows/` | Terraform plan/apply, validation, backup, audit, SSH key, smoke test |
+
+## The first link
+
+`clusters/prod/apps/00-ntnu-campus.yaml` is the first Application. It points at
+`apps/ntnu-campus` and tracks `main`. `10-image-updater.yaml` installs the
+controller that keeps the first link up to date.
+
+`apps/ntnu-campus/values-prod.yaml` is the only file Image Updater writes:
+
+```yaml
+release:
+  tag: <40-char-sha>-game
+```
+
+To pin or roll back manually, change that one value and commit. Argo CD will
+sync within a few minutes. Do not use mutable tags.
+
+## Bootstrap a replacement VM
+
+Terraform creates the VM with a cloud-init that installs k3s and Argo CD and
+registers the root Application automatically. Secrets are not in cloud-init.
+After Terraform apply:
+
+```bash
+# On the VM (private key access is managed outside this repo)
+sudo install -d -m 0700 /etc/oracle-vm
+sudo install -m 0600 /path/to/git-deploy-key /etc/oracle-vm/git-deploy-key
+
+git clone https://github.com/givilamer2/oracle-vm.git /opt/oracle-vm
+sudo /opt/oracle-vm/bootstrap/bootstrap-vm.sh
+```
+
+`bootstrap-vm.sh` copies the existing `/etc/ntnu-campus.env` and
+`/etc/ntnu-campus-monitor.env` into Kubernetes Secrets, preserves the Caddy
+certificate volume, reads the Beszel agent key/token from the hub, and waits for
+Argo CD to reconcile. Run it with `--migrate` only when moving an existing
+Docker VM; that flag stops Docker/Caddy before k3s takes ports 80/443.
+
+## GitHub configuration
+
+Repository variables:
+
+| Variable | Value |
+| --- | --- |
+| `GCP_PROJECT_ID` | `mobile-app-dev-515016` |
+| `GCP_WORKLOAD_IDENTITY_PROVIDER` | Workload Identity provider resource name |
+| `GCP_SERVICE_ACCOUNT` | `ntnu-campus-deployer@mobile-app-dev-515016.iam.gserviceaccount.com` |
+| `OCI_REGION` | `eu-amsterdam-1` |
+| `OCI_STATE_BUCKET` | `ntnu-campus-tfstate` |
+| `OCI_NAMESPACE` | OCI Object Storage namespace |
+| `OCI_TENANCY_OCID` | OCI tenancy OCID |
+| `OCI_USER_OCID` | OCI Terraform user OCID |
+| `OCI_FINGERPRINT` | OCI API key fingerprint |
+| `OCI_COMPARTMENT_OCID` | optional; tenancy root when empty |
+| `SSH_PUBLIC_KEY` | public deploy key installed on the VM |
+| `SSH_ALLOWED_CIDR` | `0.0.0.0/0` for GitHub-hosted runners |
+| `DUCKDNS_DOMAIN` | `ntnucampus` |
+| `PUBLIC_DOMAIN` | `ntnucampus.duckdns.org` |
+| `OCI_BACKUP_BUCKET` | optional; defaults to the state bucket |
+
+Repository secret:
+
+- `SSH_HOST_KEY_FINGERPRINT` — the VM's ED25519 host key fingerprint.
+
+Google Secret Manager holds the long-lived values:
+
+- `ntnu-oci-private-key`
+- `ntnu-deploy-ssh-key`
+- `ntnu-duckdns-token`
+- `ntnu-gemini-api-key`
+- `oracle-vm-git-deploy-key` — write deploy key for Argo CD Image Updater
+
+The GitHub OIDC provider must allow `givilamer2/oracle-vm` on `refs/heads/main`.
+See [scripts/bootstrap-gcp-secrets.sh](./scripts/bootstrap-gcp-secrets.sh).
+
+## Image Updater write-back
+
+Image Updater authenticates to GitHub with the `argocd/git-creds` Secret:
+
+| Key | Value |
+| --- | --- |
+| `sshPrivateKey` | private half of a repo deploy key with write access |
+| `insecure` | `false` (uses Argo CD's GitHub SSH known-hosts ConfigMap) |
+
+The script creates this from `/etc/oracle-vm/git-deploy-key`. The deploy key's
+public half is added under **Settings → Deploy keys → Allow write access**. The
+private half is stored in Secret Manager for disaster recovery; it is never
+committed here.
+
+GitHub Container Registry packages for `ntnu-campus-ai-studio` are public, so
+the cluster does not need a GHCR pull secret. If package visibility changes,
+create `ntnu-campus/ghcr-pull` and add `imagePullSecrets` to the chart values.
+
+## Operations
+
+```bash
+# Pods and sync state
+ssh ubuntu@<vm-ip> "sudo k3s kubectl -n ntnu-campus get pods,svc"
+ssh ubuntu@<vm-ip> "sudo k3s kubectl -n argocd get applications"
+
+# Force a sync after a values change
+ssh ubuntu@<vm-ip> "sudo k3s kubectl -n argocd patch app ntnu-campus --type merge -p '{\"operation\":{\"sync\":{}}}'"
+
+# Backup (also runs daily from GitHub Actions)
+gh workflow run backup.yml
+```
+
+See [docs/MIGRATION.md](./docs/MIGRATION.md) for the Docker-to-k3s cutover,
+[docs/OPERATIONS.md](./docs/OPERATIONS.md) for troubleshooting and rollback, and
+[docs/SECRETS.md](./docs/SECRETS.md) for the secret inventory.
