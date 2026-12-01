@@ -31,7 +31,7 @@ if ! k3s kubectl get node >/dev/null 2>&1; then
 fi
 
 k3s kubectl create namespace argocd --dry-run=client -o yaml | k3s kubectl apply -f -
-k3s kubectl apply -n argocd -f "https://raw.githubusercontent.com/argoproj/argo-cd/${ARGOCD_VERSION}/manifests/install.yaml"
+k3s kubectl apply --server-side --force-conflicts -n argocd -f "https://raw.githubusercontent.com/argoproj/argo-cd/${ARGOCD_VERSION}/manifests/install.yaml"
 
 # Caddy terminates TLS for the Argo CD UI on :9444, so argocd-server must speak
 # plain HTTP behind the proxy.
