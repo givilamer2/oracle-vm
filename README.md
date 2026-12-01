@@ -35,6 +35,7 @@ tag from the same SHA, so API and game always roll together.
 | Game / API | https://ntnucampus.duckdns.org |
 | Beszel monitor | https://ntnucampus.duckdns.org:9443 |
 | Argo CD UI | https://ntnucampus.duckdns.org:9444 |
+| T3 tactical board | https://ntnucampus.duckdns.org:9445/d/`<board-token>`/#live |
 
 Argo CD admin password:
 
@@ -52,6 +53,7 @@ ssh ubuntu@<vm-ip> \
 | `clusters/prod/root-app.yaml` | Argo CD app-of-apps root |
 | `clusters/prod/apps/` | The applications, with `ntnu-campus` first |
 | `apps/ntnu-campus/` | Helm chart for API, game, Caddy, and Beszel (one chart per deployed app) |
+| `apps/agent-display/` | Plain manifests for the T3 tactical board |
 | `bootstrap/image-updater/` | Pinned Argo CD Image Updater install plus its `ImageUpdater` CR |
 | `.github/workflows/` | Terraform plan/apply, validation, backup, audit, SSH key, smoke test |
 
@@ -103,6 +105,39 @@ Deployment stays here:
    bump it manually.
 
 An app repository never deploys itself, and an image tag is never moved.
+
+## T3 tactical board
+
+`apps/agent-display/` runs
+[`givilamer2/agent-display`](https://github.com/givilamer2/agent-display) as a
+second app, on `https://<domain>:9445`. It is a different shape from the game:
+
+- **Image:** `ghcr.io/givilamer2/agent-display:<full-sha>`, pinned in
+  `apps/agent-display/deployment.yaml` and bumped by commit (no Image Updater
+  entry).
+- **T3 MCP access:** the board reads the T3 host's MCP endpoint, which is never
+  public. `t3-mcp-tunnel.service` forwards it to the node's private IP:
+  `ssh -L 10.20.1.122:3773:127.0.0.1:3773 givilamer2@<t3-host>`, using a key
+  restricted to `permitopen="127.0.0.1:3773"`.
+- **Secrets:** `agent-display-env` in the `agent-display` namespace (board
+  token, T3 bearer token, Telegram token). Created out of band, never in git.
+- **Token rotation:** `agent-display-token-sync.timer` pulls
+  `~/.config/agent-display/env` from the T3 host every 6 hours through a
+  second key restricted to `command="cat …env"`, patches the Secret, and only
+  restarts the Deployment when the token actually changed.
+
+Both tunnel units and the two keys are host state, not cloud-init. A rebuilt VM
+needs `/etc/oracle-vm/t3-{mcp,token}-key`, the matching restricted
+`authorized_keys` lines on the T3 host, `t3-mcp-tunnel.service`, and
+`agent-display-token-sync.{service,timer}`.
+
+Get the board's pair URL:
+
+```bash
+ssh ubuntu@<vm-ip> "sudo k3s kubectl -n agent-display get secret agent-display-env \
+  -o jsonpath='{.data.DISPLAY_TOKEN}' | base64 -d"
+# then open https://<domain>:9445/d/<token>/#live
+```
 
 ## Bootstrap a replacement VM
 
