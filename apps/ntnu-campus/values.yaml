@@ -61,6 +61,7 @@ caddy:
     httpsPort: 443
     monitorPort: 9443
     argocdPort: 9444
+    boardPort: 9445
   persistence:
     hostPath: /var/lib/ntnu-campus/caddy
   resources:

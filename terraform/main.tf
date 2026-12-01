@@ -60,10 +60,11 @@ resource "oci_core_security_list" "public" {
     }
   }
 
-  # 80/443 are the public game and API. 9443 is the Beszel monitor and 9444 is
-  # the Argo CD UI. k3s ServiceLB binds these ports on the single node.
+  # 80/443 are the public game and API. 9443 is the Beszel monitor, 9444 is
+  # the Argo CD UI, and 9445 is the T3 tactical board. k3s ServiceLB binds these
+  # ports on the single node.
   dynamic "ingress_security_rules" {
-    for_each = toset(["80", "443", "9443", "9444"])
+    for_each = toset(["80", "443", "9443", "9444", "9445"])
     content {
       protocol = "6"
       source   = "0.0.0.0/0"

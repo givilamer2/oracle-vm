@@ -1,0 +1,80 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agent-display
+  labels:
+    app.kubernetes.io/name: agent-display
+    app.kubernetes.io/part-of: oracle-vm
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: agent-display
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: agent-display
+        app.kubernetes.io/part-of: oracle-vm
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: agent-display
+          # Pinned to a full commit SHA. The image is built by
+          # givilamer2/agent-display on pushes to its main branch.
+          image: ghcr.io/givilamer2/agent-display:038026f5e476d444d4a8740427690ab96fff1e29
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          env:
+            # The T3 MCP endpoint is a loopback forward on the node, kept open
+            # by the t3-mcp-tunnel unit (ssh -L 10.20.1.122:3773 -> t3code).
+            - name: T3_MCP_URL
+              value: http://10.20.1.122:3773/mcp
+            - name: PORT
+              value: "8080"
+            - name: HOST
+              value: 0.0.0.0
+          envFrom:
+            - secretRef:
+                name: agent-display-env
+          resources:
+            requests:
+              cpu: 25m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 3

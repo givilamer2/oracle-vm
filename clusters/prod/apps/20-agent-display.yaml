@@ -1,0 +1,33 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: agent-display
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+  labels:
+    app.kubernetes.io/name: agent-display
+    app.kubernetes.io/part-of: oracle-vm
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/givilamer2/oracle-vm.git
+    targetRevision: main
+    path: apps/agent-display
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: agent-display
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+      - ApplyOutOfSyncOnly=true
+    retry:
+      limit: 10
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 3m
