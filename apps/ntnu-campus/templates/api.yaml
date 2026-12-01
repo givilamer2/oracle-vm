@@ -27,6 +27,12 @@ spec:
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
       {{- end }}
+      {{- if .Values.api.idunTunnel.enabled }}
+      hostAliases:
+        - ip: {{ .Values.api.idunTunnel.hostAliasIp | quote }}
+          hostnames:
+            - llm.hpc.ntnu.no
+      {{- end }}
       securityContext:
         runAsUser: 1000
         runAsGroup: 1000
@@ -50,6 +56,10 @@ spec:
               value: "0"
             - name: DATA_DIR
               value: {{ .Values.api.persistence.mountPath | quote }}
+            {{- if .Values.api.idunTunnel.enabled }}
+            - name: NTNU_LLM_BASE_URL
+              value: {{ .Values.api.idunTunnel.baseUrl | quote }}
+            {{- end }}
           envFrom:
             - secretRef:
                 name: {{ .Values.api.envFromSecret }}

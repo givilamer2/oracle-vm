@@ -11,6 +11,13 @@ imagePullSecrets: []
 
 api:
   replicaCount: 1
+  # The NTNU IDUN LiteLLM endpoint is only reachable through the NTNU VPN.
+  # A systemd SSH tunnel on the node exposes it on the node's private IP; the
+  # API pod resolves the real hostname to that tunnel so TLS still validates.
+  idunTunnel:
+    enabled: true
+    hostAliasIp: "10.20.1.122"
+    baseUrl: "https://llm.hpc.ntnu.no:18443"
   image:
     repository: ghcr.io/givilamer2/ntnu-campus-ai-studio
     pullPolicy: IfNotPresent

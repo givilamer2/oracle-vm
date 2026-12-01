@@ -10,7 +10,7 @@ Secret Manager and are copied to Kubernetes Secrets by the bootstrap script.
 | `ntnu-oci-private-key` | OCI API signing key | Terraform, audit |
 | `ntnu-deploy-ssh-key` | SSH key for the `ubuntu` user | Backup workflow, SSH-key workflow |
 | `ntnu-duckdns-token` | DuckDNS update token | Terraform workflow |
-| `ntnu-gemini-api-key` | Gemini key for NPC dialogue | Game runtime env |
+| `ntnu-gemini-api-key` | Gemini fallback key for NPC dialogue | Game runtime env |
 | `oracle-vm-git-deploy-key` | Write deploy key for Image Updater | Bootstrap only |
 
 GitHub Actions authenticates with Workload Identity Federation, so no Google
@@ -21,7 +21,7 @@ service-account key is stored in GitHub. The OIDC provider is restricted to
 
 | Namespace | Secret | Keys | Created by |
 | --- | --- | --- | --- |
-| `ntnu-campus` | `ntnu-campus-env` | all `/etc/ntnu-campus.env` keys | `bootstrap-vm.sh` |
+| `ntnu-campus` | `ntnu-campus-env` | all `/etc/ntnu-campus.env` keys, including `NTNU_LLM_API_KEY` and `NTNU_LLM_MODEL` | `bootstrap-vm.sh` |
 | `ntnu-campus` | `beszel-admin` | `USER_EMAIL`, `USER_PASSWORD` | `bootstrap-vm.sh` |
 | `ntnu-campus` | `beszel-agent` | `KEY`, `TOKEN` | `bootstrap-vm.sh` (reads hub) |
 | `argocd` | `git-creds` | `sshPrivateKey`, `insecure` | `bootstrap-vm.sh` |
@@ -78,3 +78,5 @@ it up on its next reconciliation.
 - `values-prod.yaml` is **not** secret; it contains only the release tag and
   public domain
 - Terraform state and plans (`*.tfstate`, `tfplan`)
+
+The IDUN tunnel key lives only at `/etc/oracle-vm/idun-tunnel-key` on the VM; see [IDUN_TUNNEL.md](./IDUN_TUNNEL.md).

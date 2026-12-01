@@ -1,0 +1,16 @@
+[Unit]
+Description=NTNU IDUN LLM SSH tunnel
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+ExecStart=/usr/bin/ssh -N -o BatchMode=yes -o IdentitiesOnly=yes -o ExitOnForwardFailure=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -o UserKnownHostsFile=/etc/oracle-vm/idun-known-hosts -o StrictHostKeyChecking=yes -i /etc/oracle-vm/idun-tunnel-key -L __NODE_IP__:18443:llm.hpc.ntnu.no:443 __TUNNEL_USER__@__TUNNEL_HOST__
+Restart=always
+RestartSec=5
+NoNewPrivileges=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target
