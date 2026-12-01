@@ -6,6 +6,7 @@ release:
   tag: 7c4d174887b28ea7922f94a4a6130b68ea283c19-game
 
 domain: ntnucampus.duckdns.org
+firebaseDomain: ntnu.duckdns.org
 
 imagePullSecrets: []
 

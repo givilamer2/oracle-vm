@@ -44,7 +44,7 @@ spec:
             - name: PORT
               value: "3000"
             - name: APP_URL
-              value: https://firebase.ntnucampus.duckdns.org
+              value: https://ntnu.duckdns.org
           envFrom:
             - secretRef:
                 name: ntnu-campus-firebase-env

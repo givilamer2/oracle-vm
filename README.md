@@ -33,7 +33,7 @@ tag from the same SHA, so API and game always roll together.
 | Service | URL |
 | --- | --- |
 | Game / API | https://ntnucampus.duckdns.org |
-| Firebase Game (`NTNU-Campus`) | https://firebase.ntnucampus.duckdns.org |
+| Firebase Game (`NTNU-Campus`) | https://ntnu.duckdns.org |
 | Beszel monitor | https://ntnucampus.duckdns.org:9443 |
 | Argo CD UI | https://ntnucampus.duckdns.org:9444 |
 | T3 tactical board | https://ntnucampus.duckdns.org:9445/d/`<board-token>`/#live |
