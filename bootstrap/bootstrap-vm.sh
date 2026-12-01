@@ -56,10 +56,6 @@ kubectl_as_root() {
   as_root k3s kubectl "$@"
 }
 
-kubectl_as_user() {
-  KUBECONFIG=/home/ubuntu/.kube/config k3s kubectl "$@"
-}
-
 find_data_device() {
   for candidate in /dev/oracleoci/oraclevdb /dev/oracleoci/oraclevdc /dev/sdb /dev/vdb; do
     if [ -b "$candidate" ]; then
@@ -131,6 +127,12 @@ if [ "$MIGRATE" -eq 1 ]; then
   as_root systemctl disable caddy docker >/dev/null 2>&1 || true
 fi
 
+echo "==> Ensuring the public ports are accepted"
+if ! as_root iptables -C INPUT -p tcp -m multiport --dports 80,443,9443,9444 -j ACCEPT 2>/dev/null; then
+  as_root iptables -I INPUT 1 -p tcp -m multiport --dports 80,443,9443,9444 -j ACCEPT
+fi
+as_root netfilter-persistent save >/dev/null 2>&1 || true
+
 echo "==> Preparing persistent directories"
 as_root mkdir -p "$DATA_MOUNT/db" "$DATA_MOUNT/caddy" "$DATA_MOUNT/beszel" \
   "$DATA_MOUNT/beszel_socket" "$DATA_MOUNT/beszel_agent"
@@ -188,6 +190,12 @@ echo "==> Installing Argo CD and the app-of-apps root Application"
 as_root env ARGOCD_VERSION="$ARGOCD_VERSION" ROOT_APP_URL="$ROOT_APP_URL" \
   bash "$SCRIPT_DIR/install-argocd.sh"
 
+# The hostPath directories may have been created by kubelet before this script
+# chowned them. Restart the workloads so their containers re-open the paths.
+for deployment in caddy ntnu-campus-api ntnu-campus-game beszel beszel-agent; do
+  kubectl_as_root -n "$APP_NAMESPACE" rollout restart "deployment/$deployment" >/dev/null 2>&1 || true
+done
+
 echo "==> Waiting for the game namespace workloads"
 for _attempt in $(seq 1 60); do
   if kubectl_as_root -n "$APP_NAMESPACE" get service beszel >/dev/null 2>&1 \
@@ -207,6 +215,12 @@ if ! kubectl_as_root -n "$APP_NAMESPACE" get secret beszel-agent >/dev/null 2>&1
     PF_PID=$!
     trap 'kill "$PF_PID" >/dev/null 2>&1 || true' EXIT
     if wait_for_http "http://127.0.0.1:18090/api/beszel/first-run"; then
+      if [ -z "${MONITOR_EMAIL:-}" ] || [ -z "${MONITOR_PASSWORD:-}" ]; then
+        MONITOR_EMAIL="$(kubectl_as_root -n "$APP_NAMESPACE" get secret beszel-admin \
+          -o jsonpath='{.data.USER_EMAIL}' 2>/dev/null | base64 -d 2>/dev/null || true)"
+        MONITOR_PASSWORD="$(kubectl_as_root -n "$APP_NAMESPACE" get secret beszel-admin \
+          -o jsonpath='{.data.USER_PASSWORD}' 2>/dev/null | base64 -d 2>/dev/null || true)"
+      fi
       LOGIN_BODY="$(jq -nc --arg identity "${MONITOR_EMAIL:-}" --arg password "${MONITOR_PASSWORD:-}" \
         '{identity:$identity,password:$password}')"
       LOGIN_JSON="$(curl -fsS --max-time 10 -X POST \
@@ -232,7 +246,7 @@ if ! kubectl_as_root -n "$APP_NAMESPACE" get secret beszel-agent >/dev/null 2>&1
             --from-literal=KEY="$BESZEL_KEY" \
             --from-literal=TOKEN="$BESZEL_TOKEN" \
             --dry-run=client -o yaml | kubectl_as_root apply -f -
-          kubectl_as_root -n "$APP_NAMESPACE" rollout restart deployment/beszel-agent >/dev/null
+          kubectl_as_root -n "$APP_NAMESPACE" rollout restart deployment/beszel-agent >/dev/null 2>&1 || true
         else
           echo "WARNING: could not read Beszel agent credentials; the agent will wait for its Secret." >&2
         fi
