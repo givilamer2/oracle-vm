@@ -165,25 +165,9 @@ spec:
             capabilities:
               drop:
                 - ALL
-          readinessProbe:
-            exec:
-              command:
-                - /bin/sh
-                - -c
-                - test -S /beszel_socket/beszel.sock
-            periodSeconds: 10
-            timeoutSeconds: 3
-            failureThreshold: 6
-          livenessProbe:
-            exec:
-              command:
-                - /bin/sh
-                - -c
-                - test -S /beszel_socket/beszel.sock
-            initialDelaySeconds: 20
-            periodSeconds: 20
-            timeoutSeconds: 5
-            failureThreshold: 3
+          # The agent image is distroless, so exec probes are unavailable. It
+          # logs "WebSocket connected" as soon as it reaches the hub; readiness
+          # is intentionally not gated on a shell.
           volumeMounts:
             - name: data
               mountPath: /var/lib/beszel-agent
