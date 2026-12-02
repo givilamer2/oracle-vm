@@ -38,6 +38,7 @@ tag from the same SHA, so API and game always roll together.
 | Beszel monitor | https://ntnucampus.duckdns.org:9443 |
 | Argo CD UI | https://ntnucampus.duckdns.org:9444 |
 | T3 tactical board | https://ntnucampus.duckdns.org:9445/d/`<board-token>`/#live |
+| Bob's birthday | https://ntnucampus.duckdns.org/bob/ |
 
 Argo CD admin password:
 
@@ -55,6 +56,7 @@ ssh ubuntu@<vm-ip> \
 | `clusters/prod/root-app.yaml` | Argo CD app-of-apps root |
 | `clusters/prod/apps/` | The applications, with `ntnu-campus` first |
 | `apps/ntnu-campus/` | Helm chart for API, game, Caddy, and Beszel (one chart per deployed app) |
+| `apps/bob-birthday/` | Helm chart for the static Bob birthday page |
 | `apps/ntnu-campus-firebase/` | Plain manifests for `givilamer2/NTNU-Campus` (built locally on the Oracle VM) |
 | `apps/agent-display/` | Plain manifests for the T3 tactical board |
 | `bootstrap/image-updater/` | Pinned Argo CD Image Updater install plus its `ImageUpdater` CR |
@@ -66,7 +68,7 @@ ssh ubuntu@<vm-ip> \
 `apps/ntnu-campus` and tracks `main`. `10-image-updater.yaml` installs the
 controller that keeps the first link up to date.
 
-`apps/ntnu-campus/values-prod.yaml` is the only file Image Updater writes:
+The chart's `values-prod.yaml` is the only file Image Updater writes for that app:
 
 ```yaml
 release:

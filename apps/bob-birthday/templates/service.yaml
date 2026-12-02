@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: bob-birthday
+  labels:
+    app.kubernetes.io/name: bob-birthday
+    app.kubernetes.io/part-of: oracle-vm
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: bob-birthday
+  ports:
+    - name: http
+      port: {{ .Values.service.port }}
+      targetPort: http
+      protocol: TCP

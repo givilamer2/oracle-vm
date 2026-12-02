@@ -35,3 +35,16 @@ spec:
           manifestTargets:
             helm:
               tag: release.tag
+    - namePattern: bob-birthday
+      images:
+        # The image is published by givilamer2/bob-birthday on every push to
+        # its main branch. Image Updater pins the newest short-SHA tag here.
+        - alias: bob-birthday
+          imageName: ghcr.io/givilamer2/bob-birthday:47e2de1
+          commonUpdateSettings:
+            allowTags: "regexp:^[a-f0-9]{7}$"
+            ignoreTags:
+              - "latest"
+          manifestTargets:
+            helm:
+              tag: image.tag

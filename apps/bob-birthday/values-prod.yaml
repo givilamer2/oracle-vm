@@ -1,0 +1,3 @@
+# Production release. Argo CD Image Updater rewrites image.tag in this file.
+image:
+  tag: 47e2de1

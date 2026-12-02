@@ -13,6 +13,12 @@ data:
     }
 
     https://{{ .Values.domain }} {
+      handle_path /bob/* {
+        reverse_proxy bob-birthday.bob-birthday.svc.cluster.local:80
+      }
+      handle /bob {
+        redir /bob/ 308
+      }
       handle /api/* {
         reverse_proxy api:3000 {
           flush_interval -1
