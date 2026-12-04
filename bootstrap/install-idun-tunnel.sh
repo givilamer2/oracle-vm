@@ -14,7 +14,10 @@
 #     ./install-idun-tunnel.sh
 set -euo pipefail
 
-TUNNEL_HOST="${TUNNEL_HOST:-34.90.179.150}"
+# The relay is the t3code VM. Its external IP is ephemeral: after that VM
+# is stopped and started, pass the new address explicitly (and re-key
+# /etc/oracle-vm/idun-known-hosts). A static IP avoids the repeat.
+TUNNEL_HOST="${TUNNEL_HOST:?set TUNNEL_HOST to the t3code relay address}"
 TUNNEL_USER="${TUNNEL_USER:-givilamer2}"
 NODE_IP="${NODE_IP:-$(hostname -I | awk '{print $1}')}"
 KEY_FILE=/etc/oracle-vm/idun-tunnel-key

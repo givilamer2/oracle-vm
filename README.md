@@ -136,6 +136,13 @@ needs `/etc/oracle-vm/t3-{mcp,token}-key`, the matching restricted
 `authorized_keys` lines on the T3 host, `t3-mcp-tunnel.service`, and
 `agent-display-token-sync.{service,timer}`.
 
+The T3 host is a GCE VM with an ephemeral external IP. When it is stopped and
+started that address changes, and both SSH tunnels fail with `Connection timed
+out` (the board then shows **NO SIGNAL** while `t3-mcp-tunnel` restart-loops).
+Fix it by pointing the units, `/etc/oracle-vm/{t3,idun}-known-hosts`, and
+`agent-display-token-sync` at the new address, then restarting both units.
+Reserving a static external IP for the T3 host would avoid the repeat.
+
 Get the board's pair URL:
 
 ```bash
