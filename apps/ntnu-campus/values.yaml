@@ -80,6 +80,20 @@ beszel:
       tag: 0.21.2
       pullPolicy: IfNotPresent
     adminSecret: beszel-admin
+    # The hub is fronted by a tiny nginx that injects the T3 board link into
+    # index.html. It is in the same pod, so the hub itself stays untouched.
+    proxy:
+      image:
+        repository: nginxinc/nginx-unprivileged
+        tag: 1.29-alpine
+        pullPolicy: IfNotPresent
+      resources:
+        requests:
+          cpu: 5m
+          memory: 16Mi
+        limits:
+          cpu: 100m
+          memory: 64Mi
     persistence:
       dataHostPath: /var/lib/ntnu-campus/beszel
       socketHostPath: /var/lib/ntnu-campus/beszel_socket

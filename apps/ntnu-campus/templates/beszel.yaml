@@ -1,3 +1,57 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: beszel-link-proxy
+  labels:
+    {{- include "ntnu-campus.labels" . | nindent 4 }}
+    app.kubernetes.io/name: beszel
+    app.kubernetes.io/component: monitor-hub
+data:
+  # Beszel has no built-in way to add a navigation link, so a tiny nginx in
+  # front of the hub appends a floating link to the T3 tactical board. The
+  # proxy is otherwise transparent, including WebSocket upgrades (agent) and
+  # the server-sent-event stream (browser).
+  default.conf: |
+    map $http_upgrade $connection_upgrade {
+      default upgrade;
+      ''      close;
+    }
+
+    # Keep upstream compression for hashed assets; index.html must arrive
+    # uncompressed so sub_filter can rewrite it.
+    map $uri $upstream_accept_encoding {
+      default                       "";
+      ~^/(assets|static)/           $http_accept_encoding;
+    }
+
+    server {
+      listen 8080;
+      server_name _;
+
+      location / {
+        proxy_pass http://127.0.0.1:8090;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+        proxy_set_header Accept-Encoding $upstream_accept_encoding;
+
+        proxy_buffering off;
+        proxy_cache off;
+        proxy_read_timeout 1h;
+        proxy_send_timeout 1h;
+
+        # The link carries no board token on purpose: Beszel's login page is
+        # public, and the board token is its only access control. A browser
+        # that has paired with the board already works from the saved cookie.
+        sub_filter '</body>' '<a id="t3-board-link" href="https://{{ .Values.domain }}:9445/#live" target="_blank" rel="noopener noreferrer" title="Open the T3 tactical board" aria-label="Open the T3 tactical board"><span class="t3dot" aria-hidden="true"></span>T3 BOARD<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg></a><style>#t3-board-link{position:fixed;right:18px;bottom:18px;z-index:2147483000;display:inline-flex;align-items:center;gap:8px;padding:9px 13px;border:1px solid #1d3b45;border-radius:999px;background:#08121a;color:#e8f7f3;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;font-weight:600;line-height:1;letter-spacing:.14em;text-decoration:none;box-shadow:0 8px 28px rgba(0,0,0,.32);opacity:.94;transition:border-color .15s,color .15s,opacity .15s}#t3-board-link:hover,#t3-board-link:focus-visible{border-color:#49e6f5;color:#49e6f5;opacity:1;text-decoration:none;outline:none}#t3-board-link .t3dot{width:6px;height:6px;border-radius:50%;background:#38f2a0;box-shadow:0 0 8px #38f2a0}#t3-board-link svg{width:12px;height:12px;display:block}@media(max-width:640px){#t3-board-link{right:12px;bottom:12px;padding:8px 11px;font-size:10px}}</style></body>';
+        sub_filter_once on;
+      }
+    }
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -77,6 +131,45 @@ spec:
               mountPath: /beszel_data
             - name: socket
               mountPath: /beszel_socket
+        # Terminates the Service port and appends the board link. The hub
+        # container still owns 8090 and all of its data.
+        - name: link-proxy
+          image: "{{ .Values.beszel.hub.proxy.image.repository }}:{{ .Values.beszel.hub.proxy.image.tag }}"
+          imagePullPolicy: {{ .Values.beszel.hub.proxy.image.pullPolicy }}
+          ports:
+            - name: web
+              containerPort: 8080
+              protocol: TCP
+          resources:
+            {{- toYaml .Values.beszel.hub.proxy.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          readinessProbe:
+            tcpSocket:
+              port: web
+            periodSeconds: 10
+            timeoutSeconds: 2
+            failureThreshold: 3
+          livenessProbe:
+            tcpSocket:
+              port: web
+            initialDelaySeconds: 10
+            periodSeconds: 20
+            timeoutSeconds: 2
+            failureThreshold: 3
+          volumeMounts:
+            - name: proxy-config
+              mountPath: /etc/nginx/conf.d/default.conf
+              subPath: default.conf
+              readOnly: true
+            # nginx writes its pid and proxy temp files here; the image runs
+            # as the pod's uid, so the emptyDir doubles as the writable root.
+            - name: proxy-tmp
+              mountPath: /tmp
       volumes:
         - name: data
           hostPath:
@@ -86,6 +179,11 @@ spec:
           hostPath:
             path: {{ .Values.beszel.hub.persistence.socketHostPath }}
             type: DirectoryOrCreate
+        - name: proxy-config
+          configMap:
+            name: beszel-link-proxy
+        - name: proxy-tmp
+          emptyDir: {}
 ---
 apiVersion: v1
 kind: Service
@@ -102,7 +200,7 @@ spec:
   ports:
     - name: http
       port: 8090
-      targetPort: http
+      targetPort: web
       protocol: TCP
 ---
 apiVersion: apps/v1
